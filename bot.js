@@ -9,6 +9,7 @@ const execAsync = util.promisify(exec);
 
 const TOKEN = process.env.TELEGRAM_BOT_TOKEN;
 const CHAT_ID = process.env.ALLOWED_CHAT_ID;
+const MODEL = process.env.MODEL || 'gpt-4o-mini';
 const bot = new TelegramBot(TOKEN, { polling: { params: { allowed_updates: ['message'] } } });
 
 let copilotClient = null;
@@ -22,7 +23,7 @@ async function initCopilot() {
     console.log('✅ Copilot SDK avviato');
     
     activeSession = await copilotClient.createSession({
-        model: "gpt-4.1",
+        model: MODEL,
         onPermissionRequest: async () => ({ kind: "approve-once" }),
     });
     console.log('✅ Sessione Copilot creata');
