@@ -1,4 +1,6 @@
-# 🤖 Copilot Telegram Bridge
+
+
+# 🤖 Copilot Telegram Bridge![alt text](img.png)
 
 Bridge tra **GitHub Copilot** e **Telegram** — invia messaggi a Copilot direttamente da Telegram e ricevi le risposte in tempo reale.
 
