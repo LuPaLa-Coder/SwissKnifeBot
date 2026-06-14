@@ -2,6 +2,8 @@ const os = require('os');
 
 module.exports = {
     command: '/sys',
+    icon: '🖥️',
+    description: 'Info sistema',
     handler: async (bot, msg) => {
         const uptime = Math.floor(os.uptime() / 3600);
         const mem = (os.totalmem() / 1024 / 1024 / 1024).toFixed(1);

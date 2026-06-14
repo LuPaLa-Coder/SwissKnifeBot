@@ -6,6 +6,8 @@ const execAsync = util.promisify(exec);
 
 module.exports = {
     command: '/wakeon',
+    icon: '⏰',
+    description: 'Previene sospensione PC',
     handler: async (bot, msg, args, { keepAliveProcess, powercfgBackup }) => {
         if (keepAliveProcess.value) {
             await bot.sendMessage(msg.chat.id, '⚠️ Mantenimento PC già attivo');

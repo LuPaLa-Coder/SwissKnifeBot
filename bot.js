@@ -8,6 +8,7 @@ const stayAwake = require('./services/stayAwake');
 const TOKEN = process.env.TELEGRAM_BOT_TOKEN;
 const CHAT_ID = process.env.ALLOWED_CHAT_ID;
 const MODEL = process.env.MODEL || 'gpt-4o-mini';
+const COPILOT_ENABLED = process.env.COPILOT_ENABLED === 'true';
 const bot = new TelegramBot(TOKEN, { polling: { params: { allowed_updates: ['message'] } } });
 
 let copilotClient = null;
@@ -17,6 +18,7 @@ const ctx = {
     keepAliveProcess: { value: null },
     powercfgBackup: { value: {} },
     sendLongMessage: null,
+    commands: null,
 };
 
 async function sendLongMessage(chatId, text) {
@@ -29,14 +31,15 @@ async function sendLongMessage(chatId, text) {
         }
     }
 }
-ctx.sendLongMessage = sendLongMessage;
-
 const commands = new Map();
 const commandsDir = path.join(__dirname, 'commands');
 fs.readdirSync(commandsDir).filter(f => f.endsWith('.js')).forEach(f => {
     const cmd = require(path.join(commandsDir, f));
-    commands.set(cmd.command, cmd.handler);
+    commands.set(cmd.command, cmd);
 });
+
+ctx.sendLongMessage = sendLongMessage;
+ctx.commands = commands;
 
 async function initCopilot() {
     copilotClient = new CopilotClient();
@@ -77,8 +80,17 @@ bot.on('message', async (msg) => {
     const args = rest.join(' ');
 
     if (commands.has(commandName)) {
-        const handler = commands.get(commandName);
-        await handler(bot, msg, args, ctx);
+        const cmd = commands.get(commandName);
+        if (cmd.enabled && !cmd.enabled()) {
+            await bot.sendMessage(chatId, `❌ Comando \`${commandName}\` disabilitato`);
+            return;
+        }
+        await cmd.handler(bot, msg, args, ctx);
+        return;
+    }
+
+    if (!COPILOT_ENABLED || !activeSession) {
+        await bot.sendMessage(chatId, '❌ Copilot non disponibile (COPILOT_ENABLED=false)');
         return;
     }
 
@@ -98,7 +110,11 @@ bot.on('message', async (msg) => {
 });
 
 async function main() {
-    await initCopilot();
+    if (COPILOT_ENABLED) {
+        await initCopilot();
+    } else {
+        console.log('⏸️ Copilot disabilitato da COPILOT_ENABLED=false');
+    }
     stayAwake.start();
     console.log('🤖 SwissKnifeBot in ascolto...');
 }

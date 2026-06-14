@@ -1,5 +1,7 @@
 module.exports = {
     command: '/weather',
+    icon: '🌤️',
+    description: 'Meteo',
     handler: async (bot, msg, args) => {
         if (!args) {
             await bot.sendMessage(msg.chat.id, '❌ Usa: /weather <città>');

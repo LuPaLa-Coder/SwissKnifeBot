@@ -1,5 +1,7 @@
 module.exports = {
     command: '/translate',
+    icon: '🔤',
+    description: 'Traduci IT → EN',
     handler: async (bot, msg, args) => {
         if (!args) {
             await bot.sendMessage(msg.chat.id, '❌ Usa: /translate <testo>');

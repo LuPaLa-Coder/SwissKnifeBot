@@ -1,5 +1,7 @@
 module.exports = {
     command: '/ipinfo',
+    icon: '🌐',
+    description: 'Mostra IP pubblico e posizione',
     handler: async (bot, msg) => {
         await bot.sendChatAction(msg.chat.id, 'typing');
         try {

@@ -1,5 +1,7 @@
 module.exports = {
     command: '/qr',
+    icon: '📱',
+    description: 'Genera QR code',
     handler: async (bot, msg, args) => {
         if (!args) {
             await bot.sendMessage(msg.chat.id, '❌ Usa: /qr <testo>');

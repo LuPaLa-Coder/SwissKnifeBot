@@ -1,5 +1,7 @@
 module.exports = {
     command: '/define',
+    icon: '📖',
+    description: 'Definizione inglese',
     handler: async (bot, msg, args) => {
         if (!args) {
             await bot.sendMessage(msg.chat.id, '❌ Usa: /define <parola>');

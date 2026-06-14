@@ -1,5 +1,7 @@
 module.exports = {
     command: '/shorten',
+    icon: '🔗',
+    description: 'Accorcia URL',
     handler: async (bot, msg, args) => {
         if (!args) {
             await bot.sendMessage(msg.chat.id, '❌ Usa: /shorten <url>');

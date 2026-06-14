@@ -3,6 +3,8 @@ const { getClaudeStatus } = require('../services/claudeUtils');
 
 module.exports = {
     command: '/claude',
+    icon: '🤖',
+    description: 'Stato Claude Code',
     handler: async (bot, msg) => {
         await bot.sendChatAction(msg.chat.id, 'typing');
         try {

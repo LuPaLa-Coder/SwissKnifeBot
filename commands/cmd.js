@@ -4,6 +4,9 @@ const execAsync = util.promisify(exec);
 
 module.exports = {
     command: '/cmd',
+    icon: '💻',
+    description: 'Esegui comando bash',
+    enabled: () => process.env.CMD_ENABLED !== 'false',
     handler: async (bot, msg, args, { sendLongMessage }) => {
         if (!args) {
             await bot.sendMessage(msg.chat.id, '❌ Usa: /cmd <comando>');

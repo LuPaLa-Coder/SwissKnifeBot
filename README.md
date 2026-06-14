@@ -25,6 +25,8 @@ Crea un file `.env` nella root del progetto (usa `.env.example` come riferimento
 ```env
 TELEGRAM_BOT_TOKEN=il_tuo_token_qui
 ALLOWED_CHAT_ID=il_tuo_chat_id_qui
+COPILOT_ENABLED=false       # true per abilitare Copilot
+CMD_ENABLED=true            # true per abilitare /cmd
 ```
 
 ### `TELEGRAM_BOT_TOKEN`
@@ -66,12 +68,15 @@ Il bot partirà e resterà in ascolto su Telegram.
 | `/wakeon` | Mantiene il PC attivo (previene sospensione) |
 | `/wakeoff` | Disattiva il mantenimento PC |
 | `/claude` | Mostra stato Claude Code (in esecuzione / idle / CPU / processi figli) |
-| `/cmd <comando>` | Esegue un comando bash sul server |
-| *qualunque testo* | Invia il testo a Copilot e ricevi la risposta |
+| `/cmd <comando>` | Esegue un comando bash sul server (disabilitabile con `CMD_ENABLED=false`) |
+| `/info` | Mostra le tue info Telegram (ID, username, chat) |
+| *qualunque testo* | Invia il testo a Copilot e ricevi la risposta (solo se `COPILOT_ENABLED=true`)
 
 ### Caratteristiche
 
 - ✅ Autorizzazione tramite Chat ID (solo utenti autorizzati)
+- ✅ Flag di abilitazione per comandi sensibili (`CMD_ENABLED`, `COPILOT_ENABLED`)
+- ✅ Comandi disabilitati nascosti da `/help`
 - ✅ Risposte lunghe suddivise automaticamente (limite Telegram: 4096 caratteri)
 - ✅ Indicatore "sta scrivendo..." durante l'attesa
 - ✅ Gestione errori di base
@@ -96,7 +101,8 @@ SwissKnifeBot/
 │   ├── wakeon.js
 │   ├── wakeoff.js
 │   ├── claude.js
-│   └── cmd.js
+│   ├── cmd.js
+│   └── info.js
 ├── services/               # Servizi automatici
 │   ├── stayAwake.js        # Monitora Claude e blocca sleep Mac quando lavora
 │   └── claudeUtils.js      # Utility per rilevare stato Claude (PID, CPU, processi figli)
