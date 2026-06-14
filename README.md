@@ -1,8 +1,8 @@
 
 
-# 🤖 Copilot Telegram Bridge![alt text](img.png)
+# 🤖 SwissKnifeBot![alt text](img.png)
 
-Bridge tra **GitHub Copilot** e **Telegram** — invia messaggi a Copilot direttamente da Telegram e ricevi le risposte in tempo reale.
+SwissKnifeBot — un ponte tra **GitHub Copilot** e **Telegram**. Invia messaggi a Copilot direttamente da Telegram e ricevi risposte in tempo reale.
 
 ## Requisiti
 
@@ -14,7 +14,7 @@ Bridge tra **GitHub Copilot** e **Telegram** — invia messaggi a Copilot dirett
 
 ```bash
 git clone <repo-url>
-cd copilot-telegram-bridge
+cd SwissKnifeBot
 npm install
 ```
 
@@ -65,6 +65,7 @@ Il bot partirà e resterà in ascolto su Telegram.
 | `/sys` | Info sistema (uptime, RAM, CPU, hostname) |
 | `/wakeon` | Mantiene il PC attivo (previene sospensione) |
 | `/wakeoff` | Disattiva il mantenimento PC |
+| `/claude` | Mostra stato Claude Code (in esecuzione / idle / CPU / processi figli) |
 | `/cmd <comando>` | Esegue un comando bash sul server |
 | *qualunque testo* | Invia il testo a Copilot e ricevi la risposta |
 
@@ -75,16 +76,40 @@ Il bot partirà e resterà in ascolto su Telegram.
 - ✅ Indicatore "sta scrivendo..." durante l'attesa
 - ✅ Gestione errori di base
 - ✅ Arresto graceful (SIGINT)
+- ✅ Monitoraggio automatico attività Claude (stay‑awake con `caffeinate`)
 
 ## Struttura del progetto
 
 ```
-copilot-telegram-bridge/
-├── bot.js           # Entry point — logica principale del bot
-├── package.json     # Dipendenze e metadati
-├── .env.example     # Esempio di configurazione
-└── README.md        # Questa guida
+SwissKnifeBot/
+├── bot.js                 # Entry point — routing comandi e startup
+├── commands/              # Comandi Telegram (un file per comando)
+│   ├── start.js
+│   ├── help.js
+│   ├── ipinfo.js
+│   ├── weather.js
+│   ├── translate.js
+│   ├── shorten.js
+│   ├── qr.js
+│   ├── sys.js
+│   ├── define.js
+│   ├── wakeon.js
+│   ├── wakeoff.js
+│   ├── claude.js
+│   └── cmd.js
+├── services/               # Servizi automatici
+│   ├── stayAwake.js        # Monitora Claude e blocca sleep Mac quando lavora
+│   └── claudeUtils.js      # Utility per rilevare stato Claude (PID, CPU, processi figli)
+├── package.json
+├── .env.example
+└── README.md
 ```
+
+## Servizi automatici
+
+### Claude Stay‑Awake
+
+All'avvio del bot parte un monitor che controlla ogni 10 secondi se Claude Code sta attivamente lavorando (CPU > 5% o processi figli in esecuzione). Se sì, avvia `caffeinate` per impedire lo sleep del Mac. Quando Claude torna in idle, `caffeinate` viene terminato e lo sleep viene ripristinato.
 
 ## Dipendenze principali
 
