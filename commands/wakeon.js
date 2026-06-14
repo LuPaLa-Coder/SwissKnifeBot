@@ -4,6 +4,21 @@ const os = require('os');
 const fs = require('fs');
 const execAsync = util.promisify(exec);
 
+function spawnSafe(cmd, args) {
+    return new Promise((resolve, reject) => {
+        const proc = spawn(cmd, args, { stdio: 'ignore' });
+        proc.on('error', reject);
+        proc.on('exit', () => { proc._exited = true; });
+        setTimeout(() => resolve(proc), 200);
+    });
+}
+
+function startPolling(keepAliveProcess, ms = 30000) {
+    keepAliveProcess.value = setInterval(async () => {
+        try { await execAsync('echo keepalive'); } catch {}
+    }, ms);
+}
+
 module.exports = {
     command: '/wakeon',
     icon: '⏰',
@@ -23,29 +38,31 @@ module.exports = {
                 powercfgBackup.value = { standby: origStandby, hibernate: origHibernate };
                 await execAsync(`"${powercfg}" /change standby-timeout-ac 0`);
                 await execAsync(`"${powercfg}" /change hibernate-timeout-ac 0`);
-                keepAliveProcess.value = setInterval(async () => {
-                    try { await execAsync('echo keepalive'); } catch {}
-                }, 45000);
+                startPolling(keepAliveProcess, 45000);
                 await bot.sendMessage(msg.chat.id, '✅ PC mantenuto attivo (WSL → powercfg)');
             } catch {
-                keepAliveProcess.value = setInterval(async () => {
-                    try { await execAsync('echo keepalive'); } catch {}
-                }, 30000);
+                startPolling(keepAliveProcess);
                 await bot.sendMessage(msg.chat.id, '✅ PC mantenuto attivo (polling)');
             }
         } else {
             try {
-                keepAliveProcess.value = spawn('systemd-inhibit', [
-                    '--what=sleep', '--why=Copilot bot keepalive',
-                    'sleep', '365d'
-                ], { stdio: 'ignore' });
-                keepAliveProcess.value.on('exit', () => { keepAliveProcess.value = null; });
-                await bot.sendMessage(msg.chat.id, '✅ PC mantenuto attivo (systemd-inhibit)');
+                const proc = await spawnSafe('caffeinate', ['-i', '-d', '-m']);
+                proc.on('exit', () => { keepAliveProcess.value = null; });
+                keepAliveProcess.value = proc;
+                await bot.sendMessage(msg.chat.id, '✅ PC mantenuto attivo (caffeinate)');
             } catch {
-                keepAliveProcess.value = setInterval(async () => {
-                    try { await execAsync('echo keepalive'); } catch {}
-                }, 30000);
-                await bot.sendMessage(msg.chat.id, '✅ PC mantenuto attivo (polling)');
+                try {
+                    const proc = await spawnSafe('systemd-inhibit', [
+                        '--what=sleep', '--why=Copilot bot keepalive',
+                        'sleep', '365d'
+                    ]);
+                    proc.on('exit', () => { keepAliveProcess.value = null; });
+                    keepAliveProcess.value = proc;
+                    await bot.sendMessage(msg.chat.id, '✅ PC mantenuto attivo (systemd-inhibit)');
+                } catch {
+                    startPolling(keepAliveProcess);
+                    await bot.sendMessage(msg.chat.id, '✅ PC mantenuto attivo (polling)');
+                }
             }
         }
     }
