@@ -47,7 +47,7 @@ ID della chat autorizzata a usare il bot. Puoi ottenerlo in due modi:
 ## Utilizzo
 
 ```bash
-node bot.js
+npm start
 ```
 
 Il bot partirà e resterà in ascolto su Telegram.
@@ -87,7 +87,11 @@ Il bot partirà e resterà in ascolto su Telegram.
 
 ```
 SwissKnifeBot/
-├── bot.js                 # Entry point — routing comandi e startup
+├── bot.js                 # Entry point — polling, autorizzazione, routing
+├── lib/                   # Utility condivise
+│   ├── commands.js        # Caricamento comandi + dispatcher (enabled/usage/typing/errori)
+│   ├── http.js            # fetch con timeout che solleva errori su risposte non-OK
+│   └── telegram.js        # Invio messaggi lunghi entro il limite di 4096 caratteri
 ├── commands/              # Comandi Telegram (un file per comando)
 │   ├── start.js
 │   ├── help.js
@@ -110,6 +114,26 @@ SwissKnifeBot/
 ├── .env.example
 └── README.md
 ```
+
+## Aggiungere un comando
+
+Crea un file in `commands/` che esporta un oggetto. `command` e `handler` sono obbligatori, il resto è opzionale e viene gestito dal dispatcher:
+
+```js
+module.exports = {
+    command: '/echo',
+    icon: '🔊',
+    description: 'Ripete il testo',   // se assente, il comando è nascosto da /help
+    usage: '/echo <testo>',           // se manca l'argomento, risponde "❌ Usa: ..."
+    typing: true,                     // invia l'indicatore "sta scrivendo..."
+    enabled: () => process.env.ECHO_ENABLED !== 'false',
+    handler: async (bot, msg, args, ctx) => {
+        await bot.sendMessage(msg.chat.id, args);
+    },
+};
+```
+
+Gli errori sollevati dall'handler vengono intercettati e notificati automaticamente. I file che iniziano con `_` sono ignorati dal loader.
 
 ## Servizi automatici
 

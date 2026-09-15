@@ -1,113 +1,108 @@
-require('dotenv').config();
-const fs = require('fs');
-const path = require('path');
+'use strict';
+
+require('dotenv/config');
+const path = require('node:path');
 const TelegramBot = require('node-telegram-bot-api');
 const { CopilotClient } = require('@github/copilot-sdk');
+
 const stayAwake = require('./services/stayAwake');
+const { loadCommands, runCommand } = require('./lib/commands');
+const { sendLongMessage } = require('./lib/telegram');
 
 const TOKEN = process.env.TELEGRAM_BOT_TOKEN;
-const CHAT_ID = process.env.ALLOWED_CHAT_ID;
+const ALLOWED_CHAT_ID = process.env.ALLOWED_CHAT_ID;
 const MODEL = process.env.MODEL || 'gpt-4o-mini';
 const COPILOT_ENABLED = process.env.COPILOT_ENABLED === 'true';
-const bot = new TelegramBot(TOKEN, { polling: { params: { allowed_updates: ['message'] } } });
 
-let copilotClient = null;
-let activeSession = null;
+if (!TOKEN) {
+    console.error('❌ TELEGRAM_BOT_TOKEN mancante: configuralo nel file .env');
+    process.exit(1);
+}
+
+const bot = new TelegramBot(TOKEN, { polling: { params: { allowed_updates: ['message'] } } });
+const commands = loadCommands(path.join(__dirname, 'commands'));
+
+const copilot = { client: null, session: null };
 
 const ctx = {
     keepAliveProcess: { value: null },
     powercfgBackup: { value: {} },
-    sendLongMessage: null,
-    commands: null,
+    commands,
+    sendLongMessage: (chatId, text, options) => sendLongMessage(bot, chatId, text, options),
 };
 
-async function sendLongMessage(chatId, text) {
-    const MAX_LENGTH = 4096;
-    for (let i = 0; i < text.length; i += MAX_LENGTH) {
-        const chunk = text.slice(i, i + MAX_LENGTH);
-        await bot.sendMessage(chatId, chunk);
-        if (i + MAX_LENGTH < text.length) {
-            await new Promise(r => setTimeout(r, 100));
-        }
-    }
+const isAuthorized = (chatId) => Boolean(ALLOWED_CHAT_ID) && String(chatId) === ALLOWED_CHAT_ID;
+
+async function sendAccessInfo(msg) {
+    const { id: userId, username } = msg.from;
+    const text = `
+📋 **Accesso non configurato**
+
+🆔 Il tuo Chat ID: \`${msg.chat.id}\`
+👤 User ID: \`${userId}\`
+📝 Username: ${username ? '@' + username : 'Nessuno'}
+
+⚙️ Per autorizzarti, aggiungi nel file .env:
+\`ALLOWED_CHAT_ID=${msg.chat.id}\`
+    `.trim();
+    await bot.sendMessage(msg.chat.id, text, { parse_mode: 'Markdown' });
 }
-const commands = new Map();
-const commandsDir = path.join(__dirname, 'commands');
-fs.readdirSync(commandsDir).filter(f => f.endsWith('.js')).forEach(f => {
-    const cmd = require(path.join(commandsDir, f));
-    commands.set(cmd.command, cmd);
-});
 
-ctx.sendLongMessage = sendLongMessage;
-ctx.commands = commands;
-
-async function initCopilot() {
-    copilotClient = new CopilotClient();
-    await copilotClient.start();
-    console.log('✅ Copilot SDK avviato');
-    activeSession = await copilotClient.createSession({
-        model: MODEL,
-        onPermissionRequest: async () => ({ kind: "approve-once" }),
-    });
-    console.log('✅ Sessione Copilot creata');
+async function askCopilot(chatId, prompt) {
+    if (!COPILOT_ENABLED || !copilot.session) {
+        await bot.sendMessage(chatId, '❌ Copilot non disponibile (COPILOT_ENABLED=false)');
+        return;
+    }
+    await bot.sendChatAction(chatId, 'typing');
+    const response = await copilot.session.sendAndWait({ prompt });
+    const content = response?.data?.content;
+    if (content) {
+        await ctx.sendLongMessage(chatId, content);
+    } else {
+        await bot.sendMessage(chatId, '⚠️ Nessuna risposta da Copilot');
+    }
 }
 
 bot.on('message', async (msg) => {
     const chatId = msg.chat.id;
-    const userMessage = msg.text;
+    const text = msg.text?.trim();
+    if (!text) return;
 
-    console.log(`📩 [Chat ${chatId}] ${userMessage}`);
+    console.log(`📩 [Chat ${chatId}] ${text}`);
 
-    if (!userMessage) return;
-
-    if (!CHAT_ID || chatId.toString() !== CHAT_ID) {
-        const user = msg.from;
-        const userInfo = `
-📋 **Accesso non configurato**
-
-🆔 Il tuo Chat ID: \`${chatId}\`
-👤 User ID: \`${user.id}\`
-📝 Username: ${user.username ? '@' + user.username : 'Nessuno'}
-
-⚙️ Per autorizzarti, aggiungi nel file .env:
-\`ALLOWED_CHAT_ID=${chatId}\`
-        `.trim();
-        await bot.sendMessage(chatId, userInfo, { parse_mode: 'Markdown' });
+    if (!isAuthorized(chatId)) {
+        await sendAccessInfo(msg);
         return;
     }
 
-    const [commandName, ...rest] = userMessage.split(' ');
-    const args = rest.join(' ');
-
-    if (commands.has(commandName)) {
-        const cmd = commands.get(commandName);
-        if (cmd.enabled && !cmd.enabled()) {
-            await bot.sendMessage(chatId, `❌ Comando \`${commandName}\` disabilitato`);
-            return;
-        }
-        await cmd.handler(bot, msg, args, ctx);
-        return;
-    }
-
-    if (!COPILOT_ENABLED || !activeSession) {
-        await bot.sendMessage(chatId, '❌ Copilot non disponibile (COPILOT_ENABLED=false)');
-        return;
-    }
+    const [name, ...rest] = text.split(' ');
+    const args = rest.join(' ').trim();
+    const cmd = commands.get(name);
 
     try {
-        await bot.sendChatAction(chatId, 'typing');
-        const response = await activeSession.sendAndWait({ prompt: userMessage });
-
-        if (response && response.data && response.data.content) {
-            await sendLongMessage(chatId, response.data.content);
+        if (cmd) {
+            await runCommand(cmd, bot, msg, args, ctx);
         } else {
-            await bot.sendMessage(chatId, '⚠️ Nessuna risposta da Copilot');
+            await askCopilot(chatId, text);
         }
     } catch (error) {
-        console.error('Errore:', error);
+        console.error('Errore gestione messaggio:', error);
         await bot.sendMessage(chatId, `❌ Errore: ${error.message}`);
     }
 });
+
+bot.on('polling_error', (error) => console.error('Polling error:', error.message));
+
+async function initCopilot() {
+    copilot.client = new CopilotClient();
+    await copilot.client.start();
+    console.log('✅ Copilot SDK avviato');
+    copilot.session = await copilot.client.createSession({
+        model: MODEL,
+        onPermissionRequest: async () => ({ kind: 'approve-once' }),
+    });
+    console.log('✅ Sessione Copilot creata');
+}
 
 async function main() {
     if (COPILOT_ENABLED) {
@@ -119,11 +114,17 @@ async function main() {
     console.log('🤖 SwissKnifeBot in ascolto...');
 }
 
-main().catch(console.error);
-
-process.on('SIGINT', async () => {
+async function shutdown() {
     stayAwake.stop();
-    if (activeSession) await activeSession.disconnect();
-    if (copilotClient) await copilotClient.stop();
-    process.exit();
+    if (copilot.session) await copilot.session.disconnect();
+    if (copilot.client) await copilot.client.stop();
+    process.exit(0);
+}
+
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);
+
+main().catch((error) => {
+    console.error('Avvio fallito:', error);
+    process.exit(1);
 });

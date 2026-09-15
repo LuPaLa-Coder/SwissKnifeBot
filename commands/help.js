@@ -1,22 +1,24 @@
+'use strict';
+
+const { isEnabled } = require('../lib/commands');
+
 module.exports = {
     command: '/help',
     icon: '❓',
     description: 'Questa guida',
     handler: async (bot, msg, args, { commands }) => {
-        const lines = [];
-        for (const [, cmd] of commands) {
-            if (cmd.enabled && !cmd.enabled()) continue;
-            if (!cmd.description) continue;
-            const icon = cmd.icon || '';
-            lines.push(`${icon}\`${cmd.command}\` — ${cmd.description}`);
-        }
-        const help = `
-📋 **Comandi disponibili**
+        const lines = [...commands.values()]
+            .filter((cmd) => cmd.description && isEnabled(cmd))
+            .map((cmd) => `${cmd.icon || ''}\`${cmd.command}\` — ${cmd.description}`);
 
-${lines.join('\n')}
+        const help = [
+            '📋 **Comandi disponibili**',
+            '',
+            ...lines,
+            '',
+            'Invia qualunque altro testo per parlare con Copilot.',
+        ].join('\n');
 
-Invia qualunque altro testo per parlare con Copilot.
-        `.trim();
         await bot.sendMessage(msg.chat.id, help, { parse_mode: 'Markdown' });
-    }
+    },
 };

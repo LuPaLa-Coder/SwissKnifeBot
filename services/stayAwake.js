@@ -1,16 +1,26 @@
-const { spawn } = require('child_process');
-const { getClaudePids, isActivelyWorking } = require('./claudeUtils');
+'use strict';
 
-let caffeinateProcess = null;
+const { spawn } = require('node:child_process');
+const { getClaudePids, isActivelyWorking, pruneCpuTimeSamples } = require('./claudeUtils');
+
+const CHECK_INTERVAL_MS = 10_000;
+// Tick idle consecutivi richiesti prima di rilasciare il blocco: assorbe un singolo
+// campione rumoroso (es. una CPU-time in transizione) senza far lampeggiare caffeinate.
+const IDLE_TICKS_BEFORE_RELEASE = 3;
+
+let caffeinate = null;
 let wasWorking = false;
+let idleStreak = 0;
 let intervalId = null;
 
-const CHECK_INTERVAL = 10;
-
 function startCaffeinate() {
-    if (caffeinateProcess) return;
+    if (caffeinate) return;
     try {
-        caffeinateProcess = spawn('caffeinate', ['-i', '-d', '-m'], { stdio: 'ignore' });
+        // -w <pid>: caffeinate esce da solo se il processo del bot muore (crash, kill -9),
+        // così non resta mai orfano a tenere sveglio il Mac all'infinito.
+        caffeinate = spawn('caffeinate', ['-i', '-w', String(process.pid)], { stdio: 'ignore' });
+        caffeinate.on('error', () => { caffeinate = null; });
+        caffeinate.on('exit', () => { caffeinate = null; });
         console.log('[stayAwake] Sleep bloccato — Claude sta lavorando.');
     } catch {
         console.log('[stayAwake] caffeinate non disponibile, skip.');
@@ -18,33 +28,47 @@ function startCaffeinate() {
 }
 
 function stopCaffeinate() {
-    if (caffeinateProcess) {
-        try { caffeinateProcess.kill(); } catch {}
-        caffeinateProcess = null;
-        console.log('[stayAwake] Sleep ri-abilitato.');
+    if (!caffeinate) return;
+    try {
+        caffeinate.kill();
+    } catch {
+        // il processo potrebbe essere già terminato
     }
+    caffeinate = null;
+    console.log('[stayAwake] Sleep ri-abilitato.');
 }
 
 function tick() {
     const pids = getClaudePids();
-    const isWorking = pids.length > 0 && pids.some(pid => isActivelyWorking(pid));
+    pruneCpuTimeSamples(pids);
+    const isWorking = pids.some(isActivelyWorking);
 
-    if (isWorking && !wasWorking) {
-        wasWorking = true;
-        console.log('[stayAwake] Claude ha iniziato a lavorare.');
-        startCaffeinate();
-    } else if (!isWorking && wasWorking) {
-        wasWorking = false;
-        console.log('[stayAwake] Claude non sta più lavorando.');
-        stopCaffeinate();
+    if (isWorking) {
+        idleStreak = 0;
+        if (!wasWorking) {
+            wasWorking = true;
+            console.log('[stayAwake] Claude ha iniziato a lavorare.');
+            startCaffeinate();
+        }
+        return;
     }
+
+    if (!wasWorking) return;
+
+    idleStreak += 1;
+    if (idleStreak < IDLE_TICKS_BEFORE_RELEASE) return;
+
+    wasWorking = false;
+    idleStreak = 0;
+    console.log('[stayAwake] Claude non sta più lavorando.');
+    stopCaffeinate();
 }
 
 function start() {
     if (intervalId) return;
-    console.log(`[stayAwake] Monitoraggio attività Claude (check ogni ${CHECK_INTERVAL}s).`);
+    console.log(`[stayAwake] Monitoraggio attività Claude (check ogni ${CHECK_INTERVAL_MS / 1000}s).`);
     tick();
-    intervalId = setInterval(tick, CHECK_INTERVAL * 1000);
+    intervalId = setInterval(tick, CHECK_INTERVAL_MS);
 }
 
 function stop() {
@@ -54,7 +78,10 @@ function stop() {
     }
     stopCaffeinate();
     wasWorking = false;
+    idleStreak = 0;
     console.log('[stayAwake] Monitoraggio fermato.');
 }
 
-module.exports = { start, stop };
+const isActive = () => Boolean(caffeinate);
+
+module.exports = { start, stop, isActive };
