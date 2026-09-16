@@ -21,7 +21,26 @@ const toPids = (out) =>
         ? out.split('\n').map((p) => Number.parseInt(p, 10)).filter((p) => !Number.isNaN(p))
         : [];
 
-const getClaudePids = () => toPids(run('pgrep', ['-x', 'claude']));
+// `pgrep -x claude` esclude sistematicamente gli antenati del processo chiamante (bug noto
+// di pgrep su macOS): se il bot viene lanciato come comando figlio da dentro una sessione
+// Claude Code, quella sessione — proprio quella da monitorare — risulta invisibile. `ps`
+// non ha questa esclusione, quindi filtriamo a mano sul nome del comando.
+function getClaudePids() {
+    const out = run('ps', ['-axo', 'pid=,comm=']);
+    if (!out) return [];
+    return out
+        .split('\n')
+        .map((line) => {
+            const trimmed = line.trim();
+            const spaceIdx = trimmed.indexOf(' ');
+            if (spaceIdx === -1) return null;
+            return { pid: trimmed.slice(0, spaceIdx), comm: trimmed.slice(spaceIdx + 1).trim() };
+        })
+        .filter((entry) => entry && entry.comm === 'claude')
+        .map((entry) => Number.parseInt(entry.pid, 10))
+        .filter((p) => !Number.isNaN(p));
+}
+
 const getChildPids = (pid) => toPids(run('pgrep', ['-P', String(pid)]));
 
 /** %cpu istantaneo (media dalla nascita del processo, solo a scopo informativo/display). */

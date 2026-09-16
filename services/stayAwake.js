@@ -1,11 +1,12 @@
 'use strict';
 
 const { spawn } = require('node:child_process');
-const { getClaudePids, isActivelyWorking, pruneCpuTimeSamples } = require('./claudeUtils');
+const { getClaudePids } = require('./claudeUtils');
 
 const CHECK_INTERVAL_MS = 10_000;
 // Tick idle consecutivi richiesti prima di rilasciare il blocco: assorbe un singolo
-// campione rumoroso (es. una CPU-time in transizione) senza far lampeggiare caffeinate.
+// campione rumoroso (es. una sessione che termina e ne riparte subito un'altra)
+// senza far lampeggiare caffeinate.
 const IDLE_TICKS_BEFORE_RELEASE = 3;
 
 let caffeinate = null;
@@ -40,8 +41,12 @@ function stopCaffeinate() {
 
 function tick() {
     const pids = getClaudePids();
-    pruneCpuTimeSamples(pids);
-    const isWorking = pids.some(isActivelyWorking);
+    // Il carico CPU della CLI non è un proxy affidabile di "sta lavorando": molto del
+    // lavoro reale (attesa risposte API, tool call remote) è I/O-bound e resta sotto
+    // qualunque soglia CPU pur con la sessione attiva da ore. Basta che un processo
+    // claude esista: meglio tenere sveglio il Mac qualche minuto in più che rischiare
+    // di sospendere e interrompere una sessione realmente al lavoro.
+    const isWorking = pids.length > 0;
 
     if (isWorking) {
         idleStreak = 0;
