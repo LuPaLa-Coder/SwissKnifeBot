@@ -29,9 +29,21 @@ function startPolling(keepAliveProcess, intervalMs = POLL_INTERVAL_MS) {
     }, intervalMs);
 }
 
+const liveProcs = new Set();
+// Qualunque uscita del bot termina i processi keepalive, così non restano orfani.
+process.on('exit', () => {
+    for (const p of liveProcs) {
+        try { p.kill('SIGKILL'); } catch { /* già terminato */ }
+    }
+});
+
 async function keepAliveViaProcess(cmd, args, keepAliveProcess) {
     const proc = await spawnSafe(cmd, args);
-    proc.on('exit', () => { keepAliveProcess.value = null; });
+    liveProcs.add(proc);
+    proc.on('exit', () => {
+        liveProcs.delete(proc);
+        if (keepAliveProcess.value === proc) keepAliveProcess.value = null;
+    });
     keepAliveProcess.value = proc;
 }
 
@@ -54,7 +66,7 @@ async function enableWsl(keepAliveProcess, powercfgBackup) {
 
 async function enableGeneric(keepAliveProcess) {
     try {
-        await keepAliveViaProcess('caffeinate', ['-i', '-d', '-m'], keepAliveProcess);
+        await keepAliveViaProcess('caffeinate', ['-i', '-d', '-m', '-w', String(process.pid)], keepAliveProcess);
         return '✅ PC mantenuto attivo (caffeinate)';
     } catch {
         // caffeinate non disponibile

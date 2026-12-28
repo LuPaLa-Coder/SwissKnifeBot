@@ -6,6 +6,7 @@ const TelegramBot = require('node-telegram-bot-api');
 const { CopilotClient } = require('@github/copilot-sdk');
 
 const stayAwake = require('./services/stayAwake');
+const claudeNotifier = require('./services/claudeNotifier');
 const { loadCommands, runCommand } = require('./lib/commands');
 const { sendLongMessage } = require('./lib/telegram');
 
@@ -40,7 +41,7 @@ async function sendAccessInfo(msg) {
 
 🆔 Il tuo Chat ID: \`${msg.chat.id}\`
 👤 User ID: \`${userId}\`
-📝 Username: ${username ? '@' + username : 'Nessuno'}
+📝 Username: ${username ? '`@' + username + '`' : 'Nessuno'}
 
 ⚙️ Per autorizzarti, aggiungi nel file .env:
 \`ALLOWED_CHAT_ID=${msg.chat.id}\`
@@ -71,7 +72,11 @@ bot.on('message', async (msg) => {
     console.log(`📩 [Chat ${chatId}] ${text}`);
 
     if (!isAuthorized(chatId)) {
-        await sendAccessInfo(msg);
+        try {
+            await sendAccessInfo(msg);
+        } catch (error) {
+            console.error('Errore invio info accesso:', error.message);
+        }
         return;
     }
 
@@ -104,6 +109,18 @@ async function initCopilot() {
     console.log('✅ Sessione Copilot creata');
 }
 
+function startQuitOnKeypress() {
+    if (!process.stdin.isTTY) return;
+    process.stdin.setRawMode(true);
+    process.stdin.resume();
+    process.stdin.setEncoding('utf8');
+    process.stdin.on('data', (key) => {
+        // Ctrl+C in raw mode arriva come '' e non genera più SIGINT da solo.
+        if (key === 'q' || key === 'Q' || key === '') shutdown();
+    });
+    console.log('⌨️  Premi "q" per uscire.');
+}
+
 async function main() {
     if (COPILOT_ENABLED) {
         await initCopilot();
@@ -111,11 +128,16 @@ async function main() {
         console.log('⏸️ Copilot disabilitato da COPILOT_ENABLED=false');
     }
     stayAwake.start();
+    if (ALLOWED_CHAT_ID) claudeNotifier.start(bot, ALLOWED_CHAT_ID);
+    startQuitOnKeypress();
     console.log('🤖 SwissKnifeBot in ascolto...');
 }
 
 async function shutdown() {
     stayAwake.stop();
+    if (typeof ctx.keepAliveProcess.value?.kill === 'function') ctx.keepAliveProcess.value.kill('SIGTERM');
+    else if (ctx.keepAliveProcess.value) clearInterval(ctx.keepAliveProcess.value);
+    claudeNotifier.stop();
     if (copilot.session) await copilot.session.disconnect();
     if (copilot.client) await copilot.client.stop();
     process.exit(0);
@@ -123,6 +145,7 @@ async function shutdown() {
 
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
+process.on('SIGHUP', shutdown);
 
 main().catch((error) => {
     console.error('Avvio fallito:', error);

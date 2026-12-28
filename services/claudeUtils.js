@@ -25,20 +25,33 @@ const toPids = (out) =>
 // di pgrep su macOS): se il bot viene lanciato come comando figlio da dentro una sessione
 // Claude Code, quella sessione — proprio quella da monitorare — risulta invisibile. `ps`
 // non ha questa esclusione, quindi filtriamo a mano sul nome del comando.
-function getClaudePids() {
-    const out = run('ps', ['-axo', 'pid=,comm=']);
+function parsePidsByCommand(out, command) {
     if (!out) return [];
     return out
         .split('\n')
         .map((line) => {
-            const trimmed = line.trim();
-            const spaceIdx = trimmed.indexOf(' ');
-            if (spaceIdx === -1) return null;
-            return { pid: trimmed.slice(0, spaceIdx), comm: trimmed.slice(spaceIdx + 1).trim() };
+            const match = line.trim().match(/^(\d+)\s+(\S+)(?:\s+(.*))?$/);
+            if (!match) return null;
+            const [, pid, comm, args = ''] = match;
+            const executable = args.split(/\s+/, 1)[0] || '';
+            const commandName = (value) => value.split('/').pop();
+            return { pid, commandNames: [commandName(comm), commandName(executable)] };
         })
-        .filter((entry) => entry && entry.comm === 'claude')
+        .filter((entry) => entry && entry.commandNames.includes(command))
         .map((entry) => Number.parseInt(entry.pid, 10))
         .filter((p) => !Number.isNaN(p));
+}
+
+function getPidsByCommand(command) {
+    return parsePidsByCommand(run('ps', ['-axo', 'pid=,comm=,args=']), command);
+}
+
+function getClaudePids() {
+    return getPidsByCommand('claude');
+}
+
+function getOpencodePids() {
+    return getPidsByCommand('opencode');
 }
 
 const getChildPids = (pid) => toPids(run('pgrep', ['-P', String(pid)]));
@@ -72,8 +85,38 @@ function parseCpuTimeSeconds(timeStr) {
     return Number.isFinite(seconds) ? seconds : 0;
 }
 
-function getCpuTimeSeconds(pid) {
-    return parseCpuTimeSeconds(run('ps', ['-p', String(pid), '-o', 'time=']));
+/** Parsa `ps -axo pid=,ppid=,time=` in una mappa pid -> { ppid, cpuSeconds }. */
+function parseProcessTable(out) {
+    const table = new Map();
+    for (const line of (out || '').split('\n')) {
+        const m = line.trim().match(/^(\d+)\s+(\d+)\s+(\S+)$/);
+        if (m) table.set(Number(m[1]), { ppid: Number(m[2]), cpuSeconds: parseCpuTimeSeconds(m[3]) });
+    }
+    return table;
+}
+
+/** Tempo CPU cumulato del processo e di tutti i suoi discendenti (build, test, tool lanciati dalla CLI). */
+function treeCpuSeconds(table, rootPid) {
+    const children = new Map();
+    for (const [pid, { ppid }] of table) {
+        if (!children.has(ppid)) children.set(ppid, []);
+        children.get(ppid).push(pid);
+    }
+    let total = 0;
+    const stack = [rootPid];
+    const seen = new Set();
+    while (stack.length) {
+        const pid = stack.pop();
+        if (seen.has(pid)) continue;
+        seen.add(pid);
+        total += table.get(pid)?.cpuSeconds ?? 0;
+        stack.push(...(children.get(pid) || []));
+    }
+    return { total, count: seen.size };
+}
+
+function getTreeCpu(pid) {
+    return treeCpuSeconds(parseProcessTable(run('ps', ['-axo', 'pid=,ppid=,time='])), pid);
 }
 
 // Tempo CPU cumulato campionato ad ogni chiamata, per pid: serve a calcolare il consumo
@@ -91,11 +134,13 @@ function pruneCpuTimeSamples(activePids) {
 
 function isActivelyWorking(pid) {
     const now = Date.now();
-    const cpuSeconds = getCpuTimeSeconds(pid);
+    const { total: cpuSeconds, count } = getTreeCpu(pid);
     const previous = cpuTimeSamples.get(pid);
-    cpuTimeSamples.set(pid, { cpuSeconds, timestamp: now });
+    cpuTimeSamples.set(pid, { cpuSeconds, count, timestamp: now });
 
     if (!previous) return false;
+    // Un discendente è terminato (CPU cumulata scesa): un tool ha appena finito di lavorare.
+    if (cpuSeconds < previous.cpuSeconds || count < previous.count) return true;
 
     const elapsedSeconds = (now - previous.timestamp) / 1000;
     if (elapsedSeconds <= 0) return false;
@@ -104,9 +149,9 @@ function isActivelyWorking(pid) {
     return cpuPercent > CPU_THRESHOLD_PERCENT;
 }
 
-function getClaudeStatus() {
-    const pids = getClaudePids();
-    pruneCpuTimeSamples(pids);
+function getStatus(pidsProvider, otherPidsProvider) {
+    const pids = pidsProvider();
+    pruneCpuTimeSamples([...pids, ...otherPidsProvider()]);
 
     if (pids.length === 0) {
         return { running: false, working: false, pids: [], cpu: 0, children: [] };
@@ -125,9 +170,22 @@ function getClaudeStatus() {
     };
 }
 
+function getClaudeStatus() {
+    return getStatus(getClaudePids, getOpencodePids);
+}
+
+function getOpencodeStatus() {
+    return getStatus(getOpencodePids, getClaudePids);
+}
+
 module.exports = {
     getClaudeStatus,
     getClaudePids,
+    getOpencodeStatus,
+    getOpencodePids,
+    parsePidsByCommand,
+    parseProcessTable,
+    treeCpuSeconds,
     getCpuUsage,
     isActivelyWorking,
     pruneCpuTimeSamples,

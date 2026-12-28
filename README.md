@@ -27,6 +27,8 @@ TELEGRAM_BOT_TOKEN=il_tuo_token_qui
 ALLOWED_CHAT_ID=il_tuo_chat_id_qui
 COPILOT_ENABLED=false       # true per abilitare Copilot
 CMD_ENABLED=true            # true per abilitare /cmd
+CLAUDE_HOOK_PORT=8787       # porta locale per le notifiche di Claude Code (opzionale)
+CLAUDE_NOTIFY_MIN_SECONDS=60 # soglia sotto cui non notifica (opzionale)
 ```
 
 ### `TELEGRAM_BOT_TOKEN`
@@ -68,6 +70,7 @@ Il bot partirà e resterà in ascolto su Telegram.
 | `/wakeon` | Mantiene il PC attivo (previene sospensione) |
 | `/wakeoff` | Disattiva il mantenimento PC |
 | `/claude` | Mostra stato Claude Code (in esecuzione / idle / CPU / processi figli) |
+| `/opencode` | Mostra stato OpenCode (in esecuzione / idle / CPU / processi figli) |
 | `/cmd <comando>` | Esegue un comando bash sul server (disabilitabile con `CMD_ENABLED=false`) |
 | `/info` | Mostra le tue info Telegram (ID, username, chat) |
 | *qualunque testo* | Invia il testo a Copilot e ricevi la risposta (solo se `COPILOT_ENABLED=true`)
@@ -82,6 +85,7 @@ Il bot partirà e resterà in ascolto su Telegram.
 - ✅ Gestione errori di base
 - ✅ Arresto graceful (SIGINT)
 - ✅ Monitoraggio automatico attività Claude (stay‑awake con `caffeinate`)
+- ✅ Notifiche Telegram per i lavori lunghi di Claude Code e per le richieste di permesso (via hook)
 
 ## Struttura del progetto
 
@@ -109,7 +113,10 @@ SwissKnifeBot/
 │   └── info.js
 ├── services/               # Servizi automatici
 │   ├── stayAwake.js        # Monitora Claude e blocca sleep Mac quando lavora
+│   ├── claudeNotifier.js   # Server locale che riceve gli hook di Claude Code e notifica su Telegram
 │   └── claudeUtils.js      # Utility per rilevare stato Claude (PID, CPU, processi figli)
+├── hooks/
+│   └── swissknife-notify.sh # Script richiamato dagli hook di Claude Code
 ├── package.json
 ├── .env.example
 └── README.md
@@ -139,7 +146,43 @@ Gli errori sollevati dall'handler vengono intercettati e notificati automaticame
 
 ### Claude Stay‑Awake
 
-All'avvio del bot parte un monitor che controlla ogni 10 secondi se Claude Code sta attivamente lavorando (CPU > 5% o processi figli in esecuzione). Se sì, avvia `caffeinate` per impedire lo sleep del Mac. Quando Claude torna in idle, `caffeinate` viene terminato e lo sleep viene ripristinato.
+All'avvio del bot parte un monitor che controlla ogni 10 secondi se Claude Code o OpenCode stanno lavorando, misurando la CPU usata dalla CLI e dai processi che ha lanciato. Se sì, avvia `caffeinate` per impedire lo sleep del Mac. Lo sleep torna attivo dopo 5 minuti senza attività (`STAY_AWAKE_GRACE_MINUTES`, opzionale).
+
+### Notifiche Claude Code (hook)
+
+Il bot espone un endpoint locale (`127.0.0.1:8787`, cambiabile con `CLAUDE_HOOK_PORT`) che riceve gli eventi degli [hook di Claude Code](https://docs.claude.com/en/docs/claude-code/hooks) e li inoltra su Telegram, indicando il progetto: 🔴 sta lavorando (silenzioso), 🟡 ha finito con la durata e 🟠 attende un permesso (entrambi con suono). Per non inondare la chat i lavori brevi restano silenziosi: i messaggi 🔴/🟡 partono solo se Claude lavora da più di 60 secondi (`CLAUDE_NOTIFY_MIN_SECONDS`, opzionale). Richiede `ALLOWED_CHAT_ID` configurato e `curl`.
+
+**Configurazione (una tantum, sulla macchina dove gira Claude Code):**
+
+1. Copia lo script e rendilo eseguibile:
+
+   ```bash
+   mkdir -p ~/.claude/hooks
+   cp hooks/swissknife-notify.sh ~/.claude/hooks/
+   chmod +x ~/.claude/hooks/swissknife-notify.sh
+   ```
+
+2. Aggiungi in `~/.claude/settings.json`, sotto `"hooks"` (se hai già hook su questi eventi, aggiungi l'elemento all'array esistente):
+
+   ```json
+   {
+     "hooks": {
+       "UserPromptSubmit": [
+         { "hooks": [{ "type": "command", "command": "~/.claude/hooks/swissknife-notify.sh start", "async": true }] }
+       ],
+       "Stop": [
+         { "hooks": [{ "type": "command", "command": "~/.claude/hooks/swissknife-notify.sh stop", "async": true }] }
+       ],
+       "Notification": [
+         { "hooks": [{ "type": "command", "command": "~/.claude/hooks/swissknife-notify.sh attention", "async": true }] }
+       ]
+     }
+   }
+   ```
+
+3. Avvia il bot e apri una **nuova** sessione di Claude Code: gli hook vengono letti all'avvio della sessione.
+
+Se hai cambiato `CLAUDE_HOOK_PORT`, esportala anche nell'ambiente da cui lanci Claude Code. Se il bot è spento, lo script fallisce in silenzio e Claude non ne risente.
 
 ## Dipendenze principali
 
