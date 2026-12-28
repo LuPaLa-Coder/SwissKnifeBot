@@ -1,6 +1,7 @@
 'use strict';
 
 const os = require('node:os');
+const { escapeMarkdown } = require('../lib/telegram');
 
 const GB = 1024 ** 3;
 
@@ -19,8 +20,8 @@ module.exports = {
             `⏱️ Uptime: ${uptimeHours}h`,
             `🧠 RAM: ${freeGb}G / ${totalGb}G liberi`,
             `⚙️ CPU: ${os.cpus().length} core (load: ${load})`,
-            `💻 Hostname: ${os.hostname()}`,
-            `🔄 Piattaforma: ${os.platform()} ${os.arch()}`,
+            `💻 Hostname: ${escapeMarkdown(os.hostname())}`,
+            `🔄 Piattaforma: ${escapeMarkdown(`${os.platform()} ${os.arch()}`)}`,
         ].join('\n');
 
         await bot.sendMessage(msg.chat.id, info, { parse_mode: 'Markdown' });

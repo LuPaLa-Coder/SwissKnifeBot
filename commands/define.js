@@ -1,6 +1,7 @@
 'use strict';
 
 const { fetchJson } = require('../lib/http');
+const { escapeMarkdown } = require('../lib/telegram');
 
 const MAX_MEANINGS = 3;
 
@@ -16,8 +17,9 @@ module.exports = {
         let entries;
         try {
             entries = await fetchJson(url);
-        } catch {
+        } catch (error) {
             // L'API risponde 404 quando la parola non esiste.
+            if (error.status !== 404) throw error;
             await bot.sendMessage(msg.chat.id, `❌ Parola "${args}" non trovata`);
             return;
         }
@@ -25,9 +27,9 @@ module.exports = {
         const [entry] = entries;
         const meanings = entry.meanings
             .slice(0, MAX_MEANINGS)
-            .map((m) => `• *${m.partOfSpeech}*: ${m.definitions[0].definition}`)
+            .map((m) => `• *${m.partOfSpeech}*: ${escapeMarkdown(m.definitions[0].definition)}`)
             .join('\n');
 
-        await bot.sendMessage(msg.chat.id, `📖 **${entry.word}**\n${meanings}`, { parse_mode: 'Markdown' });
+        await bot.sendMessage(msg.chat.id, `📖 **${escapeMarkdown(entry.word)}**\n${meanings}`, { parse_mode: 'Markdown' });
     },
 };

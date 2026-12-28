@@ -80,9 +80,9 @@ bot.on('message', async (msg) => {
         return;
     }
 
-    const [name, ...rest] = text.split(' ');
-    const args = rest.join(' ').trim();
-    const cmd = commands.get(name);
+    const [, name, args] = /^(\S+)\s*([\s\S]*)$/.exec(text);
+    // Nei gruppi Telegram aggiunge il nome del bot: /help@NomeBot.
+    const cmd = commands.get(name.split('@')[0]);
 
     try {
         if (cmd) {
@@ -92,7 +92,9 @@ bot.on('message', async (msg) => {
         }
     } catch (error) {
         console.error('Errore gestione messaggio:', error);
-        await bot.sendMessage(chatId, `❌ Errore: ${error.message}`);
+        await bot.sendMessage(chatId, `❌ Errore: ${error.message}`).catch((sendError) => {
+            console.error('Errore non notificato:', sendError.message);
+        });
     }
 });
 
