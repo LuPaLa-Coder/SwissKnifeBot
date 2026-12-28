@@ -2,13 +2,13 @@
 
 require('dotenv/config');
 const path = require('node:path');
-const TelegramBot = require('node-telegram-bot-api');
+const { Bot } = require('node-telegram-bot-api');
 const { CopilotClient } = require('@github/copilot-sdk');
 
 const stayAwake = require('./services/stayAwake');
 const claudeNotifier = require('./services/claudeNotifier');
 const { loadCommands, runCommand } = require('./lib/commands');
-const { sendLongMessage } = require('./lib/telegram');
+const { createSender, listen, sendLongMessage } = require('./lib/telegram');
 
 const TOKEN = process.env.TELEGRAM_BOT_TOKEN;
 const ALLOWED_CHAT_ID = process.env.ALLOWED_CHAT_ID;
@@ -20,7 +20,8 @@ if (!TOKEN) {
     process.exit(1);
 }
 
-const bot = new TelegramBot(TOKEN, { polling: { params: { allowed_updates: ['message'] } } });
+const telegram = new Bot(TOKEN);
+const bot = createSender(telegram.api);
 const commands = loadCommands(path.join(__dirname, 'commands'));
 
 const copilot = { client: null, session: null };
@@ -64,7 +65,7 @@ async function askCopilot(chatId, prompt) {
     }
 }
 
-bot.on('message', async (msg) => {
+async function handleMessage(msg) {
     const chatId = msg.chat.id;
     const text = msg.text?.trim();
     if (!text) return;
@@ -96,9 +97,11 @@ bot.on('message', async (msg) => {
             console.error('Errore non notificato:', sendError.message);
         });
     }
-});
+}
 
-bot.on('polling_error', (error) => console.error('Polling error:', error.message));
+// Senza attendere la fine: Telegram consegna un messaggio alla volta e un comando
+// lento o Copilot bloccherebbero quelli successivi.
+telegram.on('message', ({ message }) => { handleMessage(message); });
 
 async function initCopilot() {
     copilot.client = new CopilotClient();
@@ -133,9 +136,11 @@ async function main() {
     if (ALLOWED_CHAT_ID) claudeNotifier.start(bot, ALLOWED_CHAT_ID);
     startQuitOnKeypress();
     console.log('🤖 SwissKnifeBot in ascolto...');
+    await listen(telegram);
 }
 
 async function shutdown() {
+    telegram.stop();
     stayAwake.stop();
     if (typeof ctx.keepAliveProcess.value?.kill === 'function') ctx.keepAliveProcess.value.kill('SIGTERM');
     else if (ctx.keepAliveProcess.value) clearInterval(ctx.keepAliveProcess.value);

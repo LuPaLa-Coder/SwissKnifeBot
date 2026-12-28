@@ -2,42 +2,54 @@
 
 const Module = require('node:module');
 const path = require('node:path');
-const { EventEmitter } = require('node:events');
 
 const ROOT = path.join(__dirname, '..');
 const inert = { start() {}, stop() {}, isActive: () => false };
+const settle = () => new Promise((resolve) => setTimeout(resolve, 80));
 
 /** Come Telegram: un delimitatore Markdown aperto e non chiuso fa rifiutare il messaggio. */
-function assertMarkdown(text) {
+function isValidMarkdown(text) {
     const plain = text.replace(/\\[_*`[]/g, '').replace(/`[^`]*`/g, '');
-    for (const mark of ['_', '*', '`']) {
-        if ((plain.split(mark).length - 1) % 2 !== 0) throw new Error("ETELEGRAM: 400 Bad Request: can't parse entities");
-    }
+    return ['_', '*', '`'].every((mark) => (plain.split(mark).length - 1) % 2 === 0);
 }
 
-/** Avvia bot.js con Telegram, Copilot e i servizi sostituiti; nessuna rete e nessun processo. */
+/** Avvia bot.js con la vera libreria Telegram: di finto c'è solo la rete. */
 function startFakeBot(env = {}) {
     Object.assign(process.env, {
-        TELEGRAM_BOT_TOKEN: 'finto', ALLOWED_CHAT_ID: '1', COPILOT_ENABLED: 'false', CMD_ENABLED: '', ...env,
+        TELEGRAM_BOT_TOKEN: '1:finto', ALLOWED_CHAT_ID: '1', COPILOT_ENABLED: 'false', CMD_ENABLED: '', ...env,
     });
-    const sent = [];
-    let instance;
-    class FakeTelegram extends EventEmitter {
-        constructor() {
-            super();
-            instance = this;
-        }
+    const telegram = { blocked: false, sent: [], polls: [] };
+    const updates = [];
+    let wakePoll = () => {};
 
-        async sendMessage(chatId, text, options) {
-            if (this.offline) throw new Error('EFATAL: rete assente');
-            if (options?.parse_mode === 'Markdown') assertMarkdown(text);
-            sent.push({ chatId, text });
-        }
+    const ok = (result) => Response.json({ ok: true, result });
+    const fail = (code, description) =>
+        Response.json({ ok: false, error_code: code, description }, { status: code });
 
-        async sendChatAction() {}
-    }
+    globalThis.fetch = async (url, { body, signal } = {}) => {
+        const method = String(url).split('/').pop();
+        const params = Object.fromEntries(new URLSearchParams(body));
+        if (method === 'getMe') return ok({ id: 1, is_bot: true, first_name: 'Bot', username: 'MioBot' });
+        if (method === 'getUpdates') {
+            telegram.polls.push(params);
+            if (!updates.length) {
+                await new Promise((resolve, reject) => {
+                    wakePoll = resolve;
+                    signal?.addEventListener('abort', () => reject(signal.reason));
+                });
+            }
+            return ok(updates.splice(0));
+        }
+        if (telegram.blocked) return fail(403, 'Forbidden: bot was blocked by the user');
+        const text = params.text ?? params.caption ?? '';
+        if (params.parse_mode === 'Markdown' && !isValidMarkdown(text)) {
+            return fail(400, "Bad Request: can't parse entities");
+        }
+        if (method !== 'sendChatAction') telegram.sent.push({ method, ...params });
+        return ok(true);
+    };
+
     const stubs = {
-        'node-telegram-bot-api': FakeTelegram,
         '@github/copilot-sdk': { CopilotClient: class {} },
         './services/stayAwake': inert,
         './services/claudeNotifier': inert,
@@ -45,20 +57,25 @@ function startFakeBot(env = {}) {
     const load = Module._load;
     Module._load = (request, ...rest) => stubs[request] ?? load(request, ...rest);
     try {
-        delete require.cache[path.join(ROOT, 'bot.js')];
         require(path.join(ROOT, 'bot.js'));
     } finally {
         Module._load = load;
     }
 
-    const receive = async (text, { chatId = 1, type = 'private', from = {} } = {}) => {
-        const before = sent.length;
+    let updateId = 0;
+    const push = (text, { chatId = 1, type = 'private', from = {} } = {}) => {
+        updateId += 1;
         const user = { id: chatId, first_name: 'Mario', ...from };
-        instance.emit('message', { chat: { id: chatId, type }, from: user, text });
-        await new Promise((resolve) => setTimeout(resolve, 80));
-        return sent.slice(before).map((m) => m.text);
+        updates.push({ update_id: updateId, message: { chat: { id: chatId, type }, from: user, text } });
+        wakePoll();
     };
-    return { receive, telegram: instance };
+    const receive = async (text, options) => {
+        const before = telegram.sent.length;
+        push(text, options);
+        await settle();
+        return telegram.sent.slice(before).map((m) => m.text ?? m.caption);
+    };
+    return { receive, push, telegram };
 }
 
 module.exports = { startFakeBot };
