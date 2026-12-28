@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { startFakeBot } = require('./fakeBot');
 
-const { receive, telegram } = startFakeBot();
+const { receive, push, telegram } = startFakeBot();
 
 test('un estraneo con "_" nello username riceve le info di accesso', async () => {
     const [reply] = await receive('ciao', { chatId: 99, from: { username: 'mario_rossi' } });
@@ -13,16 +13,16 @@ test('un estraneo con "_" nello username riceve le info di accesso', async () =>
 });
 
 test('un errore di invio verso un estraneo non ferma il bot', async () => {
-    telegram.offline = true;
+    telegram.blocked = true;
     await receive('ciao', { chatId: 99 });
-    telegram.offline = false;
+    telegram.blocked = false;
     assert.equal((await receive('/start')).length, 1);
 });
 
-test('un errore di rete verso la chat autorizzata non ferma il bot', async () => {
-    telegram.offline = true;
+test('un errore di invio verso la chat autorizzata non ferma il bot', async () => {
+    telegram.blocked = true;
     await receive('/start');
-    telegram.offline = false;
+    telegram.blocked = false;
     assert.equal((await receive('/start')).length, 1);
 });
 
@@ -47,4 +47,27 @@ test('/cmd non funziona nei gruppi', async () => {
     const replies = await receive('/cmd echo ciao', { type: 'supergroup' });
     assert.equal(replies.length, 1);
     assert.match(replies[0], /solo in una chat privata/);
+});
+
+test('/qr invia la foto con la didascalia', async () => {
+    assert.deepEqual(await receive('/qr ciao'), ['📱 QR code per: ciao']);
+    const photo = telegram.sent.at(-1);
+    assert.equal(photo.method, 'sendPhoto');
+    assert.match(photo.photo, /^https:.*data=ciao$/);
+});
+
+test('un comando lento non blocca i messaggi successivi', async () => {
+    process.env.CMD_ENABLED = 'true';
+    const before = telegram.sent.length;
+    push('/cmd sleep 0.4; echo lento');
+    push('/start');
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    const replies = telegram.sent.slice(before).map((m) => m.text);
+    assert.equal(replies.length, 2);
+    assert.match(replies[0], /SwissKnifeBot attivo/);
+    assert.equal(replies[1], 'lento');
+});
+
+test('il bot chiede a Telegram solo i messaggi', () => {
+    assert.deepEqual(JSON.parse(telegram.polls[0].allowed_updates), ['message']);
 });
