@@ -12,6 +12,6 @@ module.exports = {
         const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(args)}&langpair=it|en`;
         const data = await fetchJson(url);
         const translated = data.responseData?.translatedText || 'N/D';
-        await bot.sendMessage(msg.chat.id, `🔤 **Traduzione (IT → EN)**\n\`${translated}\``, { parse_mode: 'Markdown' });
+        await bot.sendMessage(msg.chat.id, `🔤 **Traduzione (IT → EN)**\n\`${translated.replaceAll('`', "'")}\``, { parse_mode: 'Markdown' });
     },
 };

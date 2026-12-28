@@ -1,6 +1,7 @@
 'use strict';
 
 const { getOpencodeStatus } = require('../services/claudeUtils');
+const { escapeMarkdown } = require('../lib/telegram');
 
 const MAX_CHILDREN_SHOWN = 10;
 
@@ -11,7 +12,7 @@ function formatOpencodeStatus(status) {
 
     const pids = status.pids.map((p) => `\`${p}\``).join(', ');
     const children = status.children.length
-        ? status.children.slice(0, MAX_CHILDREN_SHOWN).join(', ')
+        ? status.children.slice(0, MAX_CHILDREN_SHOWN).map(escapeMarkdown).join(', ')
         : 'nessuno';
 
     return [

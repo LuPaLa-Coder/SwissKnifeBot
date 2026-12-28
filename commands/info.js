@@ -1,5 +1,7 @@
 'use strict';
 
+const { escapeMarkdown } = require('../lib/telegram');
+
 const fullName = (from) => [from.first_name, from.last_name].filter(Boolean).join(' ') || 'N/D';
 
 module.exports = {
@@ -13,14 +15,14 @@ module.exports = {
             '',
             '👤 **User**',
             `🆔 ID: \`${from.id}\``,
-            `📝 Username: ${from.username ? '@' + from.username : 'Nessuno'}`,
-            `🧑 Nome: ${fullName(from)}`,
+            `📝 Username: ${from.username ? '@' + escapeMarkdown(from.username) : 'Nessuno'}`,
+            `🧑 Nome: ${escapeMarkdown(fullName(from))}`,
             `🌐 Lingua: ${from.language_code || 'N/D'}`,
             '',
             '💬 **Chat**',
             `🆔 Chat ID: \`${chat.id}\``,
             `📌 Tipo: ${chat.type}`,
-            `📛 Titolo: ${chat.title || 'N/D'}`,
+            `📛 Titolo: ${escapeMarkdown(chat.title || 'N/D')}`,
         ].join('\n');
 
         await bot.sendMessage(chat.id, info, { parse_mode: 'Markdown' });

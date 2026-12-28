@@ -6,7 +6,7 @@ SwissKnifeBot — un ponte tra **GitHub Copilot** e **Telegram**. Invia messaggi
 
 ## Requisiti
 
-- Node.js 18+
+- Node.js 20+
 - Un token bot Telegram (da [@BotFather](https://t.me/BotFather))
 - Un account GitHub con accesso a GitHub Copilot
 
@@ -26,7 +26,7 @@ Crea un file `.env` nella root del progetto (usa `.env.example` come riferimento
 TELEGRAM_BOT_TOKEN=il_tuo_token_qui
 ALLOWED_CHAT_ID=il_tuo_chat_id_qui
 COPILOT_ENABLED=false       # true per abilitare Copilot
-CMD_ENABLED=true            # true per abilitare /cmd
+CMD_ENABLED=false           # true per abilitare /cmd (solo in chat privata)
 CLAUDE_HOOK_PORT=8787       # porta locale per le notifiche di Claude Code (opzionale)
 CLAUDE_NOTIFY_MIN_SECONDS=60 # soglia sotto cui non notifica (opzionale)
 ```
@@ -71,7 +71,7 @@ Il bot partirà e resterà in ascolto su Telegram.
 | `/wakeoff` | Disattiva il mantenimento PC |
 | `/claude` | Mostra stato Claude Code (in esecuzione / idle / CPU / processi figli) |
 | `/opencode` | Mostra stato OpenCode (in esecuzione / idle / CPU / processi figli) |
-| `/cmd <comando>` | Esegue un comando bash sul server (disabilitabile con `CMD_ENABLED=false`) |
+| `/cmd <comando>` | Esegue un comando bash sul server (solo con `CMD_ENABLED=true` e in chat privata) |
 | `/info` | Mostra le tue info Telegram (ID, username, chat) |
 | *qualunque testo* | Invia il testo a Copilot e ricevi la risposta (solo se `COPILOT_ENABLED=true`)
 
